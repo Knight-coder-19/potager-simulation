@@ -81,8 +81,8 @@
     <h2>Arrosage</h2>
     <div class="row"><button id="btnAuto">Mode auto : non</button> <button id="btnSim">Test sans capteur : non</button></div>
     <div class="row" id="tickRow" style="display:none">
-      <label style="display:flex;gap:8px;align-items:center;margin:0">Tick
-        <select id="tickSel"><option value="0">Continu</option><option value="5">5 s</option><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select></label>
+      <label style="display:flex;gap:8px;align-items:center;margin:0">Tick (s)
+        <input id="tickSel" type="number" min="0" max="3600" step="1" value="0" style="width:84px" title="0 = contrôle continu"></label>
       <button id="btnTick">Tick maintenant</button>
     </div>
     <small id="tickInfo"></small>
@@ -3831,7 +3831,7 @@ document.querySelectorAll('[id^=zr]').forEach(r => r.addEventListener('input', (
   clearTimeout(thrTimers[i]); thrTimers[i] = setTimeout(() => command(`api/threshold?i=${i}&v=${v}`, () => {}), 300);
 }));
 $('btnSim').addEventListener('click', () => { if (!demo) command('api/sim?on=' + (ST.sim ? 0 : 1), () => {}); });
-$('tickSel').addEventListener('change', e => { SIM.tick = +e.target.value; SIM.tickLeft = SIM.tick; });
+$('tickSel').addEventListener('input', e => { const v = Math.max(0, Math.min(3600, Math.floor(+e.target.value) || 0)); SIM.tick = v; SIM.tickLeft = v; });
 $('btnTick').addEventListener('click', () => { SIM.tickLeft = 0; if (!SIM.tick) SIM.tick = 0; });
 $('btnAuto').addEventListener('click', () => command('api/auto?on=' + (ST.auto ? 0 : 1), () => { ST.auto = !ST.auto; }));
 
@@ -3873,7 +3873,7 @@ function updateUI() {
   const bs = $('btnSim'); bs.textContent = 'Test sans capteur : ' + (ST.sim ? 'oui' : 'non'); bs.classList.toggle('on', !!ST.sim);
   $('tickRow').style.display = demo ? '' : 'none';
   if (demo) {
-    $('tickSel').value = String(SIM.tick);
+    if (document.activeElement !== $('tickSel')) $('tickSel').value = String(SIM.tick);
     $('tickInfo').textContent = !ST.auto ? 'Tick : actif en mode auto seulement' : SIM.tick ? 'Prochain contrôle des niveaux dans ' + Math.max(0, Math.ceil(SIM.tickLeft)) + ' s (tick n°' + SIM.ticks + ')' : 'Contrôle continu';
   }
   const ba = $('btnAuto'); ba.textContent = 'Mode auto : ' + (ST.auto ? 'oui' : 'non'); ba.classList.toggle('on', ST.auto);
