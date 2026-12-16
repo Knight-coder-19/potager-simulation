@@ -80,6 +80,12 @@
   <div id="panelBody">
     <h2>Arrosage</h2>
     <div class="row"><button id="btnAuto">Mode auto : non</button> <button id="btnSim">Test sans capteur : non</button></div>
+    <div class="row" id="tickRow" style="display:none">
+      <label style="display:flex;gap:8px;align-items:center;margin:0">Tick
+        <select id="tickSel"><option value="0">Continu</option><option value="5">5 s</option><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select></label>
+      <button id="btnTick">Tick maintenant</button>
+    </div>
+    <small id="tickInfo"></small>
     <div id="warn"></div>
     <h2>Humidité des témoins, dernières minutes</h2>
     <canvas id="spark" width="520" height="124"></canvas>
@@ -3177,7 +3183,8 @@ async function command(path, local) {
 // Simulation locale quand l'ESP32 n'est pas joignable : meme logique que le firmware
 // (arrosage par impulsions, une zone a la fois, pilote par le temoin de chaque espece).
 const simT = SPECIES.map(() => ({ t0: 0, pulses: 0, last: 0 }));
-const SIM = { pulse: 12, soak: 20, cool: 8, maxPulses: 4 };
+const SIM = { pulse: 12, soak: 20, cool: 8, maxPulses: 4, tick: 0, tickLeft: 0, ticks: 0 };   // tick = intervalle (s) entre deux verifications des niveaux, 0 = continu
+if (PUBLIC) SIM.tick = 10;
 function simulate(dt) {
   const now = performance.now() / 1000;
   ST.zones.forEach((z, i) => {
@@ -3185,11 +3192,17 @@ function simulate(dt) {
     z.high = Math.min(z.low + RANGE, 95);
     if (z.valve && z.man && now - simT[i].t0 > 60) { z.valve = false; z.man = false; }
   });
+  // Tick : toutes les SIM.tick secondes, le systeme "repasse" verifier les niveaux et decide d'arroser.
+  let ticked = SIM.tick === 0;
+  if (SIM.tick > 0 && ST.auto) {
+    SIM.tickLeft -= dt;
+    if (SIM.tickLeft <= 0) { SIM.tickLeft = SIM.tick; SIM.ticks++; ticked = true; }
+  }
   if (ST.auto) {
     ST.zones.forEach((z, i) => {
       if (z.man) return;
       const t = simT[i];
-      if (z.step === 0) { if (z.soil < z.low && now - t.last > SIM.cool) z.step = 1; }
+      if (z.step === 0) { if (ticked && z.soil < z.low && now - t.last > SIM.cool) z.step = 1; }
       else if (z.step === 1) { if (!ST.zones.some(q => q.valve)) { z.step = 2; t.t0 = now; t.pulses++; z.valve = true; } }
       else if (z.step === 2) {
         if (z.soil >= z.high || now - t.t0 >= SIM.pulse) {
@@ -3197,7 +3210,7 @@ function simulate(dt) {
           if (z.soil >= z.high || t.pulses >= SIM.maxPulses) { z.step = 0; t.pulses = 0; t.last = now; }
           else { z.step = 3; t.t0 = now; }
         }
-      } else if (z.step === 3 && now - t.t0 >= SIM.soak) {
+      } else if (z.step === 3 && now - t.t0 >= SIM.soak && ticked) {
         if (z.soil < z.high) z.step = 1; else { z.step = 0; t.pulses = 0; t.last = now; }
       }
     });
@@ -3818,6 +3831,8 @@ document.querySelectorAll('[id^=zr]').forEach(r => r.addEventListener('input', (
   clearTimeout(thrTimers[i]); thrTimers[i] = setTimeout(() => command(`api/threshold?i=${i}&v=${v}`, () => {}), 300);
 }));
 $('btnSim').addEventListener('click', () => { if (!demo) command('api/sim?on=' + (ST.sim ? 0 : 1), () => {}); });
+$('tickSel').addEventListener('change', e => { SIM.tick = +e.target.value; SIM.tickLeft = SIM.tick; });
+$('btnTick').addEventListener('click', () => { SIM.tickLeft = 0; if (!SIM.tick) SIM.tick = 0; });
 $('btnAuto').addEventListener('click', () => command('api/auto?on=' + (ST.auto ? 0 : 1), () => { ST.auto = !ST.auto; }));
 
 const hist = SPECIES.map(() => []);
@@ -3856,6 +3871,11 @@ function updateUI() {
     if (document.activeElement !== $('zr' + i)) { $('zr' + i).value = z.low; $('zo' + i).textContent = z.low + ' %'; }
   });
   const bs = $('btnSim'); bs.textContent = 'Test sans capteur : ' + (ST.sim ? 'oui' : 'non'); bs.classList.toggle('on', !!ST.sim);
+  $('tickRow').style.display = demo ? '' : 'none';
+  if (demo) {
+    $('tickSel').value = String(SIM.tick);
+    $('tickInfo').textContent = !ST.auto ? 'Tick : actif en mode auto seulement' : SIM.tick ? 'Prochain contrôle des niveaux dans ' + Math.max(0, Math.ceil(SIM.tickLeft)) + ' s (tick n°' + SIM.ticks + ')' : 'Contrôle continu';
+  }
   const ba = $('btnAuto'); ba.textContent = 'Mode auto : ' + (ST.auto ? 'oui' : 'non'); ba.classList.toggle('on', ST.auto);
   $('warn').textContent = ST.blocked ? 'Niveau d\'eau trop bas : arrosage bloqué.' : '';
   $('raw').textContent = 'Valeurs brutes : ' + ST.zones.map(z => z.n.toLowerCase() + ' ' + z.raw).join(', ') + (demo ? ' (simulées)' : '');
